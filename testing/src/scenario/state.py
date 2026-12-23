@@ -2813,10 +2813,10 @@ class Event:
             # Enforced by the consistency checker, but for type checkers:
             assert self._secret is not None
             snapshot_data.update(
-                {'secret_id': self._secret.id, 'secret_label': self._secret.label},
+                {'id': self._secret.id, 'label': self._secret.label},
             )
             if self.name.endswith(('_remove', '_expired')):
-                snapshot_data['secret_revision'] = self._secret_revision
+                snapshot_data['revision'] = self._secret_revision
 
         elif self._is_action_event:
             # Enforced by the consistency checker, but for type checkers:

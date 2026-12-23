@@ -8,7 +8,7 @@ from collections.abc import Mapping
 
 import pytest
 from scenario import Context
-from scenario.state import Container, Event, Relation, State
+from scenario.state import Container, Event, Relation, Secret, State
 
 import ops
 
@@ -271,6 +271,45 @@ def test_deferred_workload_event_hyphenated_container_name():
         'update_status',
     ]
     assert not state_out.deferred
+
+
+@pytest.mark.parametrize('label', [None, 'my-label'])
+@pytest.mark.parametrize(
+    'event_name, event_type, revision',
+    [
+        ('secret_changed', ops.SecretChangedEvent, None),
+        ('secret_rotate', ops.SecretRotateEvent, None),
+        ('secret_remove', ops.SecretRemoveEvent, 1),
+        ('secret_expired', ops.SecretExpiredEvent, 1),
+    ],
+)
+def test_deferred_secret_event_reemitted(
+    mycharm: type[ops.CharmBase],
+    event_name: str,
+    event_type: type[ops.SecretEvent],
+    revision: int | None,
+    label: str | None,
+):
+    secret = Secret(
+        {'password': 'xxx'},
+        owner=None if event_name == 'secret_changed' else 'app',
+        label=label,
+    )
+    ctx = Context(mycharm, meta=mycharm.META)  # type: ignore
+    kwargs = {} if revision is None else {'revision': revision}
+    event = getattr(ctx.on, event_name)(secret, **kwargs)
+    deferred = event.deferred(handler=mycharm._on_event)  # type: ignore
+
+    out = ctx.run(ctx.on.update_status(), State(secrets={secret}, deferred=[deferred]))
+
+    assert not out.deferred
+    secret_event, update_status = mycharm.captured  # type: ignore
+    assert isinstance(update_status, ops.UpdateStatusEvent)
+    assert isinstance(secret_event, event_type)
+    assert secret_event.secret.id == secret.id
+    assert secret_event.secret.label == label
+    if isinstance(secret_event, ops.SecretRemoveEvent | ops.SecretExpiredEvent):
+        assert secret_event.revision == revision
 
 
 def test_defer_reemit_lifecycle_event(mycharm: type[ops.CharmBase]):
